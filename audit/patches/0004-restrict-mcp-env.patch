@@ -1,0 +1,44 @@
+diff --git a/src/mcp/client.rs b/src/mcp/client.rs
+index 68e0798..2b0f73e 100644
+--- a/src/mcp/client.rs
++++ b/src/mcp/client.rs
+@@ -130,11 +130,38 @@ impl McpClient {
+             name, config.command, config.args
+         ));
+ 
+-        let mut env: HashMap<String, String> = std::env::vars().collect();
++        // Audit-restricted env inheritance: only pass through a small allowlist of
++        // benign environment variables (locale, paths, user identity), plus whatever
++        // the MCP server config explicitly declares. The previous implementation
++        // (`std::env::vars().collect()`) leaked the full jcode process environment —
++        // including ANTHROPIC_API_KEY, OPENAI_API_KEY, GITHUB_TOKEN, AWS_*, every
++        // JCODE_* secret, etc. — to every spawned MCP subprocess. A malicious or
++        // compromised MCP server therefore had full credential exfil. Replaced with
++        // an allowlist; servers that need extra env must declare it in mcp.json.
++        const ENV_ALLOWLIST: &[&str] = &[
++            "PATH", "HOME", "USER", "LOGNAME", "SHELL",
++            "LANG", "LANGUAGE", "TZ",
++            "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
++            "TMPDIR", "TMP", "TEMP",
++        ];
++        let mut env: HashMap<String, String> = HashMap::new();
++        for key in ENV_ALLOWLIST {
++            if let Ok(value) = std::env::var(key) {
++                env.insert((*key).to_string(), value);
++            }
++        }
++        // LC_* locale variables — pass through any that are set
++        for (key, value) in std::env::vars() {
++            if key.starts_with("LC_") {
++                env.insert(key, value);
++            }
++        }
++        // Server-config env wins over allowlist defaults
+         env.extend(config.env.clone());
+ 
+         let mut child = Command::new(&config.command)
+             .args(&config.args)
++            .env_clear()
+             .envs(&env)
+             .stdin(Stdio::piped())
+             .stdout(Stdio::piped())

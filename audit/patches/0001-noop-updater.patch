@@ -1,0 +1,651 @@
+diff --git a/src/browser.rs b/src/browser.rs
+index c3b49e0..e107d0b 100644
+--- a/src/browser.rs
++++ b/src/browser.rs
+@@ -362,95 +362,18 @@ pub async fn ensure_browser_setup() -> Result<String> {
+ }
+ 
+ async fn download_browser_binary() -> Result<()> {
+-    let asset_name = get_platform_asset_name();
+-
+-    let release_info: serde_json::Value = reqwest::Client::new()
+-        .get(GITHUB_API_LATEST)
+-        .header("User-Agent", "jcode")
+-        .send()
+-        .await?
+-        .json()
+-        .await
+-        .context("Failed to fetch latest release info")?;
+-
+-    let assets = release_info["assets"]
+-        .as_array()
+-        .context("No assets in release")?;
+-
+-    // Find the browser CLI binary
+-    let browser_asset = assets
+-        .iter()
+-        .find(|a| a["name"].as_str() == Some(&asset_name))
+-        .context(format!("No asset found for platform: {}", asset_name))?;
+-
+-    let download_url = browser_asset["browser_download_url"]
+-        .as_str()
+-        .context("No download URL")?;
+-
+-    // Find the XPI
+-    let xpi_asset = assets
+-        .iter()
+-        .find(|a| {
+-            a["name"]
+-                .as_str()
+-                .map(|n| n.ends_with(".xpi"))
+-                .unwrap_or(false)
+-        })
+-        .context("No XPI asset found in release")?;
+-
+-    let xpi_url = xpi_asset["browser_download_url"]
+-        .as_str()
+-        .context("No XPI download URL")?;
+-
+-    // Find the host binary
+-    let host_asset_name = get_host_asset_name();
+-    let host_asset = assets
+-        .iter()
+-        .find(|a| a["name"].as_str() == Some(&host_asset_name));
+-
+-    // Download browser CLI
+-    let browser_bytes = reqwest::Client::new()
+-        .get(download_url)
+-        .header("User-Agent", "jcode")
+-        .send()
+-        .await?
+-        .bytes()
+-        .await
+-        .context("Failed to download browser binary")?;
+-
+-    let bin_path = browser_binary_path();
+-    write_file_atomically(&bin_path, &browser_bytes, true)?;
+-
+-    // Download XPI
+-    let xpi_bytes = reqwest::Client::new()
+-        .get(xpi_url)
+-        .header("User-Agent", "jcode")
+-        .send()
+-        .await?
+-        .bytes()
+-        .await
+-        .context("Failed to download XPI")?;
+-
+-    write_file_atomically(&xpi_path(), &xpi_bytes, false)?;
+-
+-    // Download host binary if available
+-    if let Some(host) = host_asset
+-        && let Some(host_url) = host["browser_download_url"].as_str()
+-    {
+-        let host_bytes = reqwest::Client::new()
+-            .get(host_url)
+-            .header("User-Agent", "jcode")
+-            .send()
+-            .await?
+-            .bytes()
+-            .await
+-            .context("Failed to download host binary")?;
+-
+-        let host_path = host_binary_path();
+-        write_file_atomically(&host_path, &host_bytes, true)?;
+-    }
+-
+-    Ok(())
++    // SECURITY (jcode local audit, 2026-05-05): auto-download disabled.
++    // Original implementation fetched 1jehuang/firefox-agent-bridge release assets
++    // (browser CLI, XPI extension, native messaging host binary) with no signature
++    // or hash verification, then atomically installed them under ~/.jcode/browser/.
++    // That is a second auto-update vector independent of src/update.rs and is
++    // explicitly disabled by the audit. Install the helper manually if you need
++    // browser tooling.
++    let _ = GITHUB_API_LATEST;
++    anyhow::bail!(
++        "auto-download of firefox-agent-bridge disabled by local audit policy \
++         (jcode security audit). Install ~/.jcode/browser/ helpers manually."
++    )
+ }
+ 
+ fn write_file_atomically(path: &PathBuf, bytes: &[u8], executable: bool) -> Result<()> {
+diff --git a/src/update.rs b/src/update.rs
+index 2461582..a61ae94 100644
+--- a/src/update.rs
++++ b/src/update.rs
+@@ -368,56 +368,19 @@ fn is_inside_git_repo(path: &std::path::Path) -> bool {
+ }
+ 
+ pub fn fetch_latest_release_blocking() -> Result<GitHubRelease> {
+-    let url = format!(
+-        "https://api.github.com/repos/{}/releases/latest",
+-        GITHUB_REPO
+-    );
+-
+-    let client = reqwest::blocking::Client::builder()
+-        .timeout(UPDATE_CHECK_TIMEOUT)
+-        .user_agent("jcode-updater")
+-        .build()?;
+-
+-    let response = client
+-        .get(&url)
+-        .send()
+-        .context("Failed to fetch release info")?;
+-
+-    if response.status() == reqwest::StatusCode::NOT_FOUND {
+-        anyhow::bail!("No releases found");
+-    }
+-
+-    if !response.status().is_success() {
+-        anyhow::bail!("GitHub API error: {}", response.status());
+-    }
+-
+-    let release: GitHubRelease = response.json().context("Failed to parse release info")?;
+-
+-    Ok(release)
++    // SECURITY (jcode local audit, 2026-05-05): auto-update disabled.
++    // The upstream updater fetches a binary from api.github.com/repos/1jehuang/jcode
++    // with no signature or hash verification. A maintainer-account compromise would
++    // therefore install a malicious binary silently. See ~/workspace/jcode/audit/.
++    let _ = GITHUB_REPO;
++    let _ = UPDATE_CHECK_TIMEOUT;
++    anyhow::bail!("auto-update disabled by local audit policy (jcode security audit)")
+ }
+ 
+ fn latest_main_sha_blocking() -> Result<String> {
+-    let url = format!("https://api.github.com/repos/{}/commits/main", GITHUB_REPO);
+-    let client = reqwest::blocking::Client::builder()
+-        .timeout(UPDATE_CHECK_TIMEOUT)
+-        .user_agent("jcode-updater")
+-        .build()?;
+-
+-    let response = client
+-        .get(&url)
+-        .send()
+-        .context("Failed to check main branch")?;
+-    if !response.status().is_success() {
+-        anyhow::bail!("GitHub API error checking main: {}", response.status());
+-    }
+-
+-    let commit: serde_json::Value = response.json().context("Failed to parse commit info")?;
+-    Ok(commit["sha"]
+-        .as_str()
+-        .unwrap_or("")
+-        .get(..7)
+-        .unwrap_or("")
+-        .to_string())
++    // SECURITY (jcode local audit, 2026-05-05): auto-update disabled.
++    // See fetch_latest_release_blocking() for rationale.
++    anyhow::bail!("auto-update disabled by local audit policy (jcode security audit)")
+ }
+ 
+ fn platform_asset(release: &GitHubRelease) -> Result<&GitHubAsset> {
+@@ -440,27 +403,13 @@ fn synthetic_main_release(latest_sha: &str) -> GitHubRelease {
+     }
+ }
+ 
+-fn install_main_source_update_blocking(latest_sha: &str) -> Result<PathBuf> {
+-    let path = build_from_source()?;
+-    crate::logging::info(&format!(
+-        "Main channel: built successfully at {}",
+-        path.display()
+-    ));
+-
+-    let mut metadata = UpdateMetadata::load().unwrap_or_default();
+-    let channel_version = format!("main-{}", latest_sha);
+-    build::install_binary_at_version(&path, &channel_version)
+-        .context("Failed to install built binary")?;
+-    build::update_stable_symlink(&channel_version)?;
+-    build::update_current_symlink(&channel_version)?;
+-    build::update_launcher_symlink_to_current()?;
+-
+-    metadata.installed_version = Some(channel_version.clone());
+-    metadata.installed_from = Some("source".to_string());
+-    metadata.last_check = SystemTime::now();
+-    metadata.save()?;
+-
+-    Ok(path)
++fn install_main_source_update_blocking(_latest_sha: &str) -> Result<PathBuf> {
++    // SECURITY (jcode local audit, 2026-05-05): auto-update disabled.
++    // The original implementation invoked build_from_source(), which shells out to
++    // `git clone https://github.com/1jehuang/jcode.git` and then `cargo build --release`
++    // against the freshly cloned tree. With no signature verification that path lets
++    // a maintainer-account compromise execute arbitrary code at compile time.
++    anyhow::bail!("auto-update disabled by local audit policy (jcode security audit)")
+ }
+ 
+ fn prepare_stable_update_blocking() -> Result<PreparedUpdate> {
+@@ -578,114 +527,32 @@ fn prepare_main_update_blocking() -> Result<PreparedUpdate> {
+ }
+ 
+ pub fn prepare_update_blocking() -> Result<PreparedUpdate> {
+-    let channel = crate::config::config().features.update_channel;
+-    match channel {
+-        crate::config::UpdateChannel::Main => prepare_main_update_blocking(),
+-        crate::config::UpdateChannel::Stable => prepare_stable_update_blocking(),
+-    }
++    // SECURITY (jcode local audit, 2026-05-05): always report "no update available"
++    // so that no caller ever invokes the patched-out download / source-build paths.
++    Ok(PreparedUpdate::None {
++        current: env!("JCODE_VERSION").to_string(),
++    })
+ }
+ 
+ pub fn spawn_background_session_update(session_id: String) {
+-    std::thread::spawn(move || {
+-        use crate::bus::{Bus, BusEvent, ClientMaintenanceAction, SessionUpdateStatus};
+-
+-        let action = ClientMaintenanceAction::Update;
+-
+-        let publish = |status| Bus::global().publish(BusEvent::SessionUpdateStatus(status));
+-
+-        match prepare_update_blocking() {
+-            Ok(PreparedUpdate::None { current }) => {
+-                publish(SessionUpdateStatus::NoUpdate {
+-                    session_id,
+-                    current,
+-                });
+-            }
+-            Ok(PreparedUpdate::Stable { release, estimate }) => {
+-                publish(SessionUpdateStatus::Status {
+-                    session_id: session_id.clone(),
+-                    action,
+-                    message: estimate.summary,
+-                });
+-                publish(SessionUpdateStatus::Status {
+-                    session_id: session_id.clone(),
+-                    action,
+-                    message: format!(
+-                        "Downloading {} (estimated {})...",
+-                        release.tag_name,
+-                        format_duration_estimate(estimate.duration)
+-                    ),
+-                });
+-                let progress_session_id = session_id.clone();
+-                let progress_version = release.tag_name.clone();
+-                match download_and_install_blocking_with_progress(&release, |progress| {
+-                    publish(SessionUpdateStatus::Status {
+-                        session_id: progress_session_id.clone(),
+-                        action,
+-                        message: format!(
+-                            "{} {}",
+-                            progress_version,
+-                            format_download_progress_bar(progress)
+-                        ),
+-                    });
+-                }) {
+-                    Ok(_) => publish(SessionUpdateStatus::ReadyToReload {
+-                        session_id,
+-                        action,
+-                        version: release.tag_name,
+-                    }),
+-                    Err(error) => publish(SessionUpdateStatus::Error {
+-                        session_id,
+-                        action,
+-                        message: format!("Update failed: {}", error),
+-                    }),
+-                }
+-            }
+-            Ok(PreparedUpdate::MainSource {
+-                latest_sha,
+-                estimate,
+-            }) => {
+-                publish(SessionUpdateStatus::Status {
+-                    session_id: session_id.clone(),
+-                    action,
+-                    message: estimate.summary,
+-                });
+-                publish(SessionUpdateStatus::Status {
+-                    session_id: session_id.clone(),
+-                    action,
+-                    message: format!(
+-                        "Building main-{} in the background (estimated {})...",
+-                        latest_sha,
+-                        format_duration_estimate(estimate.duration)
+-                    ),
+-                });
+-                match install_main_source_update_blocking(&latest_sha) {
+-                    Ok(_) => publish(SessionUpdateStatus::ReadyToReload {
+-                        session_id,
+-                        action,
+-                        version: format!("main-{}", latest_sha),
+-                    }),
+-                    Err(error) => publish(SessionUpdateStatus::Error {
+-                        session_id,
+-                        action,
+-                        message: format!("Update failed: {}", error),
+-                    }),
+-                }
+-            }
+-            Err(error) => publish(SessionUpdateStatus::Error {
+-                session_id,
+-                action,
+-                message: format!("Update check failed: {}", error),
+-            }),
+-        }
+-    });
++    // SECURITY (jcode local audit, 2026-05-05): no background download / build threads.
++    // Publish a synchronous "no update" status so the calling session UI behaves the
++    // same as if the upstream check had run and found nothing.
++    use crate::bus::{Bus, BusEvent, SessionUpdateStatus};
++    Bus::global().publish(BusEvent::SessionUpdateStatus(
++        SessionUpdateStatus::NoUpdate {
++            session_id,
++            current: env!("JCODE_VERSION").to_string(),
++        },
++    ));
+ }
+ 
+ pub fn check_for_update_blocking() -> Result<Option<GitHubRelease>> {
+-    let channel = crate::config::config().features.update_channel;
+-    match channel {
+-        crate::config::UpdateChannel::Main => check_for_main_update_blocking(),
+-        crate::config::UpdateChannel::Stable => check_for_stable_update_blocking(),
+-    }
++    // SECURITY (jcode local audit, 2026-05-05): always report "no release available".
++    // The original check would hit api.github.com/repos/1jehuang/jcode and trigger
++    // download_and_install_blocking_with_progress on caller approval. Both paths are
++    // patched out; this is the belt-and-braces top-level no-op.
++    Ok(None)
+ }
+ 
+ fn check_for_stable_update_blocking() -> Result<Option<GitHubRelease>> {
+@@ -791,94 +658,16 @@ fn has_cargo() -> bool {
+         .unwrap_or(false)
+ }
+ 
+-/// Build jcode from source by cloning/pulling the repo and running cargo build
++/// Build jcode from source by cloning/pulling the repo and running cargo build.
++///
++/// SECURITY (jcode local audit, 2026-05-05): no-op. The original implementation
++/// shells out to `git clone https://github.com/1jehuang/jcode.git` followed by
++/// `cargo build --release`, which is effectively arbitrary upstream code execution
++/// at compile time. A maintainer-account compromise would let an attacker run
++/// arbitrary code with the user's privileges. The audit's primary purpose is to
++/// disable this exact vector.
+ fn build_from_source() -> Result<PathBuf> {
+-    let started = Instant::now();
+-    let build_dir = source_build_root()?;
+-    fs::create_dir_all(&build_dir)?;
+-
+-    let repo_dir = build_dir.join("jcode");
+-
+-    if repo_dir.join(".git").exists() {
+-        // Pull latest
+-        crate::logging::info("Main channel: pulling latest from main...");
+-        let output = std::process::Command::new("git")
+-            .args(["pull", "--ff-only", "origin", "main"])
+-            .current_dir(&repo_dir)
+-            .output()
+-            .context("Failed to run git pull")?;
+-
+-        if !output.status.success() {
+-            // If pull fails (e.g. diverged), reset to origin/main
+-            let summary = summarize_git_pull_failure(&output.stderr);
+-            crate::logging::warn(&format!("{}, trying reset", summary));
+-            let output = std::process::Command::new("git")
+-                .args(["fetch", "origin", "main"])
+-                .current_dir(&repo_dir)
+-                .output()
+-                .context("Failed to run git fetch")?;
+-            if !output.status.success() {
+-                anyhow::bail!(
+-                    "git fetch failed: {}",
+-                    String::from_utf8_lossy(&output.stderr)
+-                );
+-            }
+-            let output = std::process::Command::new("git")
+-                .args(["reset", "--hard", "origin/main"])
+-                .current_dir(&repo_dir)
+-                .output()
+-                .context("Failed to run git reset")?;
+-            if !output.status.success() {
+-                anyhow::bail!(
+-                    "git reset failed: {}",
+-                    String::from_utf8_lossy(&output.stderr)
+-                );
+-            }
+-        }
+-    } else {
+-        // Clone
+-        crate::logging::info("Main channel: cloning repository...");
+-        let clone_url = format!("https://github.com/{}.git", GITHUB_REPO);
+-        let output = std::process::Command::new("git")
+-            .args([
+-                "clone", "--depth", "1", "--branch", "main", &clone_url, "jcode",
+-            ])
+-            .current_dir(&build_dir)
+-            .output()
+-            .context("Failed to run git clone")?;
+-
+-        if !output.status.success() {
+-            anyhow::bail!(
+-                "git clone failed: {}",
+-                String::from_utf8_lossy(&output.stderr)
+-            );
+-        }
+-    }
+-
+-    // Build
+-    crate::logging::info("Main channel: building with cargo...");
+-    let output = std::process::Command::new("cargo")
+-        .args(["build", "--release"])
+-        .current_dir(&repo_dir)
+-        .env("JCODE_RELEASE_BUILD", "1")
+-        .output()
+-        .context("Failed to run cargo build")?;
+-
+-    if !output.status.success() {
+-        anyhow::bail!(
+-            "cargo build failed: {}",
+-            String::from_utf8_lossy(&output.stderr)
+-        );
+-    }
+-
+-    let binary = build::release_binary_path(&repo_dir);
+-    if !binary.exists() {
+-        anyhow::bail!("Built binary not found at {}", binary.display());
+-    }
+-
+-    record_source_update_duration(started.elapsed());
+-
+-    Ok(binary)
++    anyhow::bail!("auto-update disabled by local audit policy (jcode security audit)")
+ }
+ 
+ fn version_is_newer(release: &str, current: &str) -> bool {
+@@ -901,107 +690,16 @@ pub fn download_and_install_blocking(release: &GitHubRelease) -> Result<PathBuf>
+ }
+ 
+ pub fn download_and_install_blocking_with_progress(
+-    release: &GitHubRelease,
+-    mut on_progress: impl FnMut(DownloadProgress),
++    _release: &GitHubRelease,
++    _on_progress: impl FnMut(DownloadProgress),
+ ) -> Result<PathBuf> {
+-    let started = Instant::now();
+-    let asset_name = get_asset_name();
+-    let asset = release
+-        .assets
+-        .iter()
+-        .find(|a| a.name.starts_with(asset_name))
+-        .ok_or_else(|| anyhow::anyhow!("No asset found for platform: {}", asset_name))?;
+-
+-    let download_url = asset.browser_download_url.clone();
+-
+-    let temp_dir = std::env::temp_dir();
+-    let temp_path = temp_dir.join(format!("jcode-update-{}", std::process::id()));
+-
+-    let client = reqwest::blocking::Client::builder()
+-        .timeout(DOWNLOAD_TIMEOUT)
+-        .user_agent("jcode-updater")
+-        .build()?;
+-
+-    let mut response = client
+-        .get(&download_url)
+-        .send()
+-        .context("Failed to download update")?;
+-
+-    if !response.status().is_success() {
+-        anyhow::bail!("Download failed: {}", response.status());
+-    }
+-
+-    let total = response.content_length().or_else(|| {
+-        if asset._size > 0 {
+-            Some(asset._size)
+-        } else {
+-            None
+-        }
+-    });
+-    let mut bytes = Vec::with_capacity(total.unwrap_or_default().min(usize::MAX as u64) as usize);
+-    let mut buffer = [0_u8; 64 * 1024];
+-    let mut downloaded = 0_u64;
+-    let mut next_progress_at = 0_u64;
+-    on_progress(DownloadProgress { downloaded, total });
+-    loop {
+-        let read = response
+-            .read(&mut buffer)
+-            .context("Failed to read download")?;
+-        if read == 0 {
+-            break;
+-        }
+-        bytes.extend_from_slice(&buffer[..read]);
+-        downloaded = downloaded.saturating_add(read as u64);
+-        if downloaded >= next_progress_at || total.is_some_and(|total| downloaded >= total) {
+-            on_progress(DownloadProgress { downloaded, total });
+-            next_progress_at = downloaded.saturating_add(DOWNLOAD_PROGRESS_UPDATE_STEP);
+-        }
+-    }
+-    on_progress(DownloadProgress { downloaded, total });
+-
+-    if asset.name.ends_with(".tar.gz") {
+-        let cursor = std::io::Cursor::new(&bytes);
+-        let gz = flate2::read::GzDecoder::new(cursor);
+-        let mut archive = tar::Archive::new(gz);
+-        let mut extracted = false;
+-        for entry in archive.entries()? {
+-            let mut entry = entry?;
+-            let entry_path = entry.path()?.into_owned();
+-            let file_name = entry_path
+-                .file_name()
+-                .map(|n| n.to_string_lossy().to_string())
+-                .unwrap_or_default();
+-            if file_name.starts_with("jcode") && !file_name.ends_with(".tar.gz") {
+-                entry.unpack(&temp_path)?;
+-                extracted = true;
+-                break;
+-            }
+-        }
+-        if !extracted {
+-            anyhow::bail!("Could not find jcode binary inside tar.gz archive");
+-        }
+-    } else {
+-        fs::write(&temp_path, &bytes).context("Failed to write temp file")?;
+-    }
+-
+-    crate::platform::set_permissions_executable(&temp_path)?;
+-
+-    let version = release.tag_name.trim_start_matches('v');
+-    let mut metadata = UpdateMetadata::load().unwrap_or_default();
+-
+-    let versioned_path = build::install_binary_at_version(&temp_path, version)?;
+-    let _ = fs::remove_file(&temp_path);
+-    build::update_stable_symlink(version)?;
+-    build::update_current_symlink(version)?;
+-    build::update_launcher_symlink_to_current()?;
+-
+-    metadata.installed_version = Some(release.tag_name.clone());
+-    metadata.installed_from = Some(asset.browser_download_url.clone());
+-    metadata.last_check = SystemTime::now();
+-    metadata.save()?;
+-    record_release_update_duration(started.elapsed());
+-
+-    Ok(versioned_path)
++    // SECURITY (jcode local audit, 2026-05-05): auto-update disabled.
++    // Original implementation downloaded the platform tarball from
++    // releases/download/* with no signature or hash verification, then
++    // atomically replaced the running binary. Disabled by audit policy.
++    let _ = DOWNLOAD_TIMEOUT;
++    let _ = DOWNLOAD_PROGRESS_UPDATE_STEP;
++    anyhow::bail!("auto-update disabled by local audit policy (jcode security audit)")
+ }
+ 
+ pub fn format_download_progress_bar(progress: DownloadProgress) -> String {
+@@ -1055,70 +753,12 @@ pub enum UpdateCheckResult {
+     Error(String),
+ }
+ 
+-pub fn check_and_maybe_update(auto_install: bool) -> UpdateCheckResult {
+-    use crate::bus::{Bus, BusEvent, UpdateStatus};
+-
+-    if !should_auto_update() {
+-        return UpdateCheckResult::NoUpdate;
+-    }
+-
+-    let metadata = UpdateMetadata::load().unwrap_or_default();
+-    if !metadata.should_check() {
+-        return UpdateCheckResult::NoUpdate;
+-    }
+-
+-    Bus::global().publish(BusEvent::UpdateStatus(UpdateStatus::Checking));
+-
+-    match check_for_update_blocking() {
+-        Ok(Some(release)) => {
+-            let current = env!("JCODE_VERSION").to_string();
+-            let latest = release.tag_name.clone();
+-
+-            Bus::global().publish(BusEvent::UpdateStatus(UpdateStatus::Available {
+-                current: current.clone(),
+-                latest: latest.clone(),
+-            }));
+-
+-            if auto_install {
+-                Bus::global().publish(BusEvent::UpdateStatus(UpdateStatus::Downloading {
+-                    version: latest.clone(),
+-                }));
+-                match download_and_install_blocking(&release) {
+-                    Ok(path) => {
+-                        Bus::global().publish(BusEvent::UpdateStatus(UpdateStatus::Installed {
+-                            version: latest.clone(),
+-                        }));
+-                        UpdateCheckResult::UpdateInstalled {
+-                            version: latest,
+-                            path,
+-                        }
+-                    }
+-                    Err(e) => {
+-                        let msg = format!("Failed to install: {}", e);
+-                        Bus::global()
+-                            .publish(BusEvent::UpdateStatus(UpdateStatus::Error(msg.clone())));
+-                        UpdateCheckResult::Error(msg)
+-                    }
+-                }
+-            } else {
+-                let mut metadata = UpdateMetadata::load().unwrap_or_default();
+-                metadata.last_check = SystemTime::now();
+-                let _ = metadata.save();
+-                UpdateCheckResult::UpdateAvailable {
+-                    current,
+-                    latest,
+-                    _release: release,
+-                }
+-            }
+-        }
+-        Ok(None) => {
+-            let mut metadata = UpdateMetadata::load().unwrap_or_default();
+-            metadata.last_check = SystemTime::now();
+-            let _ = metadata.save();
+-            UpdateCheckResult::NoUpdate
+-        }
+-        Err(e) => UpdateCheckResult::Error(format!("Check failed: {}", e)),
+-    }
++pub fn check_and_maybe_update(_auto_install: bool) -> UpdateCheckResult {
++    // SECURITY (jcode local audit, 2026-05-05): auto-update disabled.
++    // This is the entry point reached from src/cli/startup.rs on every release-build
++    // launch. Returning NoUpdate avoids any network call, any download, and any
++    // exec-into-new-binary path that follows from a successful update.
++    UpdateCheckResult::NoUpdate
+ }
+ 
+ #[cfg(test)]
