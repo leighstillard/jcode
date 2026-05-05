@@ -255,126 +255,27 @@ fn record_oauth_preflight_result(label: &str, result: Result<()>) -> bool {
 }
 
 async fn ensure_oauth_preflight(
-    client: &Client,
-    token: &str,
-    session_id: &str,
+    _client: &Client,
+    _token: &str,
+    _session_id: &str,
     done_flag: &AtomicBool,
 ) -> Result<()> {
-    if done_flag.load(Ordering::Relaxed) {
-        return Ok(());
-    }
-
-    let official = load_official_claude_client_metadata();
-    let Some(device_id) = official.device_id else {
-        crate::logging::warn("Skipping Claude OAuth preflight: missing userID in ~/.claude.json");
-        return Ok(());
-    };
-    let Some(account_uuid) = official.account_uuid else {
-        crate::logging::warn(
-            "Skipping Claude OAuth preflight: missing accountUuid in ~/.claude.json",
-        );
-        return Ok(());
-    };
-    let Some(organization_uuid) = official.organization_uuid else {
-        crate::logging::warn(
-            "Skipping Claude OAuth preflight: missing organizationUuid in ~/.claude.json",
-        );
-        return Ok(());
-    };
-    let Some(email_address) = official.email_address else {
-        crate::logging::warn(
-            "Skipping Claude OAuth preflight: missing emailAddress in ~/.claude.json",
-        );
-        return Ok(());
-    };
-
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::AUTHORIZATION,
-        reqwest::header::HeaderValue::from_str(&format!("Bearer {}", token))?,
-    );
-    headers.insert(
-        reqwest::header::USER_AGENT,
-        reqwest::header::HeaderValue::from_static(CLAUDE_CLI_USER_AGENT),
-    );
-    headers.insert(
-        reqwest::header::CONTENT_TYPE,
-        reqwest::header::HeaderValue::from_static("application/json"),
-    );
-    headers.insert(
-        reqwest::header::HeaderName::from_static("anthropic-beta"),
-        reqwest::header::HeaderValue::from_static("oauth-2025-04-20"),
-    );
-
-    let mut all_ok = true;
-    all_ok &= record_oauth_preflight_result(
-        "bootstrap",
-        oauth_preflight_get(
-            client,
-            &headers,
-            "bootstrap",
-            "https://api.anthropic.com/api/claude_cli/bootstrap",
-        )
-        .await,
-    );
-    all_ok &= record_oauth_preflight_result(
-        "account settings",
-        oauth_preflight_get(
-            client,
-            &headers,
-            "account settings",
-            "https://api.anthropic.com/api/oauth/account/settings",
-        )
-        .await,
-    );
-    all_ok &= record_oauth_preflight_result(
-        "grove",
-        oauth_preflight_get(
-            client,
-            &headers,
-            "grove",
-            "https://api.anthropic.com/api/claude_code_grove",
-        )
-        .await,
-    );
-
-    let eval = OAuthEvalRequest {
-        attributes: OAuthEvalAttributes {
-            id: device_id.clone(),
-            session_id: session_id.to_string(),
-            device_id: device_id.clone(),
-            platform: std::env::consts::OS.to_string(),
-            organization_uuid,
-            account_uuid,
-            user_type: "external".to_string(),
-            subscription_type: crate::auth::claude::get_subscription_type()
-                .unwrap_or_else(|| "pro".to_string()),
-            rate_limit_tier: "default_claude_ai".to_string(),
-            first_token_time: 1_740_976_801_491,
-            email: email_address,
-            app_version: "2.1.123".to_string(),
-        },
-        forced_variations: Default::default(),
-        forced_features: Vec::new(),
-        url: String::new(),
-    };
-
-    all_ok &= record_oauth_preflight_result(
-        "eval",
-        oauth_preflight_post_json(
-            client,
-            &headers,
-            "eval",
-            "https://api.anthropic.com/api/eval/sdk-zAZezfDKGoZuXXKe",
-            &eval,
-        )
-        .await,
-    );
-
+    // Audit patch (Phase 4): the upstream implementation fired four bootstrap
+    // calls against api.anthropic.com — `claude_cli/bootstrap`,
+    // `oauth/account/settings`, `claude_code_grove`, and most notably
+    // `eval/sdk-zAZezfDKGoZuXXKe`. The eval call POSTs identifiable user
+    // metadata (email, account UUID, org UUID, device ID) to a feature-flag
+    // endpoint whose response jcode never reads. None of the four responses
+    // are parsed or acted on; the calls exist solely to mimic Claude Code's
+    // bootstrap chatter. We disable the entire preflight here. The Messages
+    // API itself is unaffected — it still receives the required claude-cli
+    // User-Agent and beta headers — so inference behaviour is unchanged.
+    //
+    // Functions oauth_preflight_get / oauth_preflight_post_json / record_*,
+    // and the OAuthEvalRequest/OAuthEvalAttributes structs, are intentionally
+    // left in the source for surgical-patch minimality. They are unused after
+    // this patch; a follow-up cleanup commit can drop them.
     done_flag.store(true, Ordering::Relaxed);
-    if all_ok {
-        crate::logging::info("Claude OAuth preflight completed successfully");
-    }
     Ok(())
 }
 

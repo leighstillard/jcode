@@ -362,95 +362,18 @@ pub async fn ensure_browser_setup() -> Result<String> {
 }
 
 async fn download_browser_binary() -> Result<()> {
-    let asset_name = get_platform_asset_name();
-
-    let release_info: serde_json::Value = reqwest::Client::new()
-        .get(GITHUB_API_LATEST)
-        .header("User-Agent", "jcode")
-        .send()
-        .await?
-        .json()
-        .await
-        .context("Failed to fetch latest release info")?;
-
-    let assets = release_info["assets"]
-        .as_array()
-        .context("No assets in release")?;
-
-    // Find the browser CLI binary
-    let browser_asset = assets
-        .iter()
-        .find(|a| a["name"].as_str() == Some(&asset_name))
-        .context(format!("No asset found for platform: {}", asset_name))?;
-
-    let download_url = browser_asset["browser_download_url"]
-        .as_str()
-        .context("No download URL")?;
-
-    // Find the XPI
-    let xpi_asset = assets
-        .iter()
-        .find(|a| {
-            a["name"]
-                .as_str()
-                .map(|n| n.ends_with(".xpi"))
-                .unwrap_or(false)
-        })
-        .context("No XPI asset found in release")?;
-
-    let xpi_url = xpi_asset["browser_download_url"]
-        .as_str()
-        .context("No XPI download URL")?;
-
-    // Find the host binary
-    let host_asset_name = get_host_asset_name();
-    let host_asset = assets
-        .iter()
-        .find(|a| a["name"].as_str() == Some(&host_asset_name));
-
-    // Download browser CLI
-    let browser_bytes = reqwest::Client::new()
-        .get(download_url)
-        .header("User-Agent", "jcode")
-        .send()
-        .await?
-        .bytes()
-        .await
-        .context("Failed to download browser binary")?;
-
-    let bin_path = browser_binary_path();
-    write_file_atomically(&bin_path, &browser_bytes, true)?;
-
-    // Download XPI
-    let xpi_bytes = reqwest::Client::new()
-        .get(xpi_url)
-        .header("User-Agent", "jcode")
-        .send()
-        .await?
-        .bytes()
-        .await
-        .context("Failed to download XPI")?;
-
-    write_file_atomically(&xpi_path(), &xpi_bytes, false)?;
-
-    // Download host binary if available
-    if let Some(host) = host_asset
-        && let Some(host_url) = host["browser_download_url"].as_str()
-    {
-        let host_bytes = reqwest::Client::new()
-            .get(host_url)
-            .header("User-Agent", "jcode")
-            .send()
-            .await?
-            .bytes()
-            .await
-            .context("Failed to download host binary")?;
-
-        let host_path = host_binary_path();
-        write_file_atomically(&host_path, &host_bytes, true)?;
-    }
-
-    Ok(())
+    // SECURITY (jcode local audit, 2026-05-05): auto-download disabled.
+    // Original implementation fetched 1jehuang/firefox-agent-bridge release assets
+    // (browser CLI, XPI extension, native messaging host binary) with no signature
+    // or hash verification, then atomically installed them under ~/.jcode/browser/.
+    // That is a second auto-update vector independent of src/update.rs and is
+    // explicitly disabled by the audit. Install the helper manually if you need
+    // browser tooling.
+    let _ = GITHUB_API_LATEST;
+    anyhow::bail!(
+        "auto-download of firefox-agent-bridge disabled by local audit policy \
+         (jcode security audit). Install ~/.jcode/browser/ helpers manually."
+    )
 }
 
 fn write_file_atomically(path: &PathBuf, bytes: &[u8], executable: bool) -> Result<()> {

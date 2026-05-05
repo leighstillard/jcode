@@ -199,13 +199,18 @@ impl McpConfig {
         Ok(serde_json::from_str(&content)?)
     }
 
-    /// Save config to a JSON file
+    /// Save config to a JSON file with owner-only (0o600) permissions.
+    ///
+    /// Audit patch (Phase 4): MCP server definitions imported from
+    /// `~/.claude/mcp.json` (or supplied directly) routinely include `env`
+    /// k-v pairs that hold API tokens (Slack, GitHub, OpenAI, etc.). Prior
+    /// to this patch the file was written with the default umask (typically
+    /// 0o664 — world-readable). We now route the write through
+    /// `crate::storage::write_json_secret`, which atomically writes the
+    /// file via a temp path and then chmods it to 0o600. The parent
+    /// directory is also tightened to 0o700.
     pub fn save_to_file(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let json = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, json)?;
+        crate::storage::write_json_secret(path, self)?;
         Ok(())
     }
 

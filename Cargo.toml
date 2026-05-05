@@ -219,3 +219,9 @@ codegen-units = 256
 async-stream = "0.3"
 
 [build-dependencies]
+
+[patch.crates-io]
+# Drop RUSTSEC-2026-0097 (rand 0.8.5 unsoundness). Phase 6 recommendation.
+# crates.io versions cannot be patched in-place against themselves, so we point
+# to the upstream git tag for 0.8.6 (one-line patch release; identical contents).
+rand = { git = "https://github.com/rust-random/rand", tag = "0.8.6" }

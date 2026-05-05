@@ -21,9 +21,18 @@ pub mod claude {
     pub const REDIRECT_URI: &str = "https://platform.claude.com/oauth/code/callback";
     pub const LEGACY_REDIRECT_URI: &str = "https://console.anthropic.com/oauth/code/callback";
     pub const PROFILE_URL: &str = "https://api.anthropic.com/api/oauth/profile";
-    pub const SCOPES: &str = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload";
-    pub const REFRESH_SCOPES: &str =
-        "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload";
+    // Audit patch (Phase 4): minimised scope set. Removed three scopes that
+    // jcode never exercises:
+    //   - org:create_api_key — no API-key minting code path in jcode
+    //   - user:mcp_servers   — jcode runs MCP servers as local subprocesses;
+    //                          does not consume Anthropic's MCP server registry
+    //   - user:file_upload   — jcode embeds attachments inline in /v1/messages;
+    //                          does not call the file_upload API
+    // Kept: user:profile (needed for /api/oauth/profile), user:inference
+    // (required by /v1/messages), user:sessions:claude_code (required by the
+    // claude-code-20250219 beta header path on the inference API).
+    pub const SCOPES: &str = "user:profile user:inference user:sessions:claude_code";
+    pub const REFRESH_SCOPES: &str = "user:profile user:inference user:sessions:claude_code";
 }
 
 const CLAUDE_TOKEN_TIMEOUT_SECS: u64 = 15;

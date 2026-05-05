@@ -169,7 +169,14 @@ fn claude_oauth_constants() {
     );
     assert!(claude::SCOPES.contains("user:inference"));
     assert!(claude::SCOPES.contains("user:sessions:claude_code"));
-    assert!(claude::REFRESH_SCOPES.contains("user:file_upload"));
+    assert!(claude::SCOPES.contains("user:profile"));
+    // Audit patch (Phase 4): minimised scope set — assert removed scopes
+    // really are gone and not reintroduced by future edits.
+    assert!(!claude::SCOPES.contains("user:file_upload"));
+    assert!(!claude::SCOPES.contains("user:mcp_servers"));
+    assert!(!claude::SCOPES.contains("org:create_api_key"));
+    assert!(!claude::REFRESH_SCOPES.contains("user:file_upload"));
+    assert!(!claude::REFRESH_SCOPES.contains("user:mcp_servers"));
 }
 
 #[tokio::test]
