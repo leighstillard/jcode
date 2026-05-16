@@ -122,7 +122,9 @@ impl EndAmbientCycleTool {
 #[derive(Deserialize)]
 struct EndCycleInput {
     summary: String,
+    #[serde(deserialize_with = "deserialize_u32_from_number_or_string")]
     memories_modified: u32,
+    #[serde(deserialize_with = "deserialize_u32_from_number_or_string")]
     compactions: u32,
     #[serde(default)]
     proactive_work: Option<String>,
@@ -132,12 +134,59 @@ struct EndCycleInput {
 
 #[derive(Deserialize)]
 struct NextScheduleInput {
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_u32_from_number_or_string"
+    )]
     wake_in_minutes: Option<u32>,
     #[serde(default)]
     context: Option<String>,
     #[serde(default)]
     priority: Option<String>,
+}
+
+/// Deserialize a `u32` that may arrive as a JSON number *or* a string (e.g. `"0"`).
+/// Claude's tool-calling layer occasionally stringifies numeric parameters.
+fn deserialize_u32_from_number_or_string<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match serde_json::Value::deserialize(deserializer)? {
+        Value::Number(n) => n
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| serde::de::Error::custom("expected u32-compatible integer")),
+        Value::String(s) => s
+            .parse::<u32>()
+            .map_err(|_| serde::de::Error::custom("expected u32-compatible integer string")),
+        other => Err(serde::de::Error::custom(format!(
+            "expected integer or integer string, got {other}"
+        ))),
+    }
+}
+
+/// Optional variant: deserializes `Option<u32>` from a number, string, or absent/null value.
+fn deserialize_optional_u32_from_number_or_string<'de, D>(
+    deserializer: D,
+) -> Result<Option<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match Option::<serde_json::Value>::deserialize(deserializer)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| serde::de::Error::custom("expected u32-compatible integer"))
+            .map(Some),
+        Some(Value::String(s)) => s
+            .parse::<u32>()
+            .map_err(|_| serde::de::Error::custom("expected u32-compatible integer string"))
+            .map(Some),
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "expected integer or integer string, got {other}"
+        ))),
+    }
 }
 
 #[async_trait]
@@ -280,7 +329,10 @@ impl ScheduleAmbientTool {
 
 #[derive(Deserialize)]
 struct ScheduleInput {
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_u32_from_number_or_string"
+    )]
     wake_in_minutes: Option<u32>,
     #[serde(default)]
     wake_at: Option<String>,
@@ -717,7 +769,10 @@ impl ScheduleTool {
 #[derive(Deserialize)]
 struct ScheduleToolInput {
     task: String,
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_u32_from_number_or_string"
+    )]
     wake_in_minutes: Option<u32>,
     #[serde(default)]
     wake_at: Option<String>,
